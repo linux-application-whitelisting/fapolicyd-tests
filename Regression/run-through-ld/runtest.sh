@@ -67,8 +67,19 @@ rlJournalStart
 
   rlPhaseStartTest "ld_so execution" && {
     ld_so=`readelf -e /usr/bin/bash | grep interpreter | sed 's/.$//' | rev | cut -d " " -f 1 | rev`
-    rlRun "su -c '$ld_so /usr/bin/ls -la' - $testUser" 126
-    rlRun "su -c '$ld_so $TEST_LS -la' - $testUser" 126
+    # Directly invoking the runtime linker to run a program must be denied.
+    # Where the denial surfaces depends on the fapolicyd version: either at
+    # the exec of the linker itself, so the shell reports EACCES and exits
+    # 126, or, when the ld_so pattern is confirmed against the live exe
+    # link, at the linker's first open of the program it loads, so the
+    # linker reports the failed open and exits 127.  Either way the
+    # program must not run and must not produce a listing.
+    rlRun -s "su -c '$ld_so /usr/bin/ls -la' - $testUser" "126 127"
+    rlAssertGrep "Operation not permitted" $rlRun_LOG
+    rlAssertNotGrep "^total" $rlRun_LOG
+    rlRun -s "su -c '$ld_so $TEST_LS -la' - $testUser" "126 127"
+    rlAssertGrep "Operation not permitted" $rlRun_LOG
+    rlAssertNotGrep "^total" $rlRun_LOG
   rlPhaseEnd; }
 
   rlPhaseStartCleanup && {
