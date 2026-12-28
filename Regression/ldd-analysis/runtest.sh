@@ -56,7 +56,13 @@ rlJournalStart
 
   rlPhaseStartTest 'non-root' && {
     rlRun -s "su -c 'ldd /usr/bin/ls' - $testUser" 1-255
-    rlAssertGrep '126' $rlRun_LOG
+    # ldd must fail: either the shell reports the denied exec of the
+    # linker and exits with 126, or, when the ld_so pattern is confirmed
+    # against the live exe link, the linker runs and fails to open the
+    # analyzed program, which ldd reports as not a dynamic executable.
+    # A successful dependency listing must never appear.
+    rlAssertGrep "126|not a dynamic executable|Operation not permitted" $rlRun_LOG -E
+    rlAssertNotGrep "libc.so.6" $rlRun_LOG
   rlPhaseEnd; }
 
   rlPhaseStartCleanup && {

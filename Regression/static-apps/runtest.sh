@@ -112,7 +112,23 @@ EOF
     for dynstat in dyn stat; do
         rlPhaseStartTest "execute through ld.so ${dynstat} as $user" && {
           fapResetServiceOutTimestamp
-          rlRun "su -c '/usr/local/bin/test-ld.${dynstat}' - $user"
+          if [[ "$user" == "root" ]]; then
+            # Root may invoke the linker directly through the uid=0
+            # carve-out in 20-dracut.rules, so the program runs.
+            rlRun "su -c '/usr/local/bin/test-ld.${dynstat}' - $user"
+          else
+            # For a normal user the direct linker invocation is denied.
+            # Where the denial surfaces depends on the fapolicyd version:
+            # either at the exec of the linker itself, so the wrapper's
+            # execve fails and it falls through to its own exit 0, or,
+            # when the ld_so pattern is confirmed against the live exe
+            # link, at the linker's first open of the program it loads,
+            # so the wrapper surfaces the loader's exit 127.  Either way
+            # the program must not run and must not produce a listing.
+            # A denied exec of the wrapper itself would exit 126 instead.
+            rlRun -s "su -c '/usr/local/bin/test-ld.${dynstat}' - $user" "0 127"
+            rlAssertNotGrep "^total" $rlRun_LOG
+          fi
           sleep 1
           fapServiceOut > out
           pid=$(grep -E -o "rule=.*perm=execute.*path=/usr/local/bin/test-ld" out | sed -r 's/.*pid=([0-9]+) .*/\1/')
